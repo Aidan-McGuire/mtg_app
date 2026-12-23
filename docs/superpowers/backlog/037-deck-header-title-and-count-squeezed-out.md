@@ -2,8 +2,8 @@
 id: 037
 title: Deck page header must always show the deck name and card count
 priority: high
-status: queued
-branch:
+status: in-review
+branch: item/37-deck-page-header-must-always-show-the-deck-name-and-card-count
 created: 2026-12-23
 ---
 
