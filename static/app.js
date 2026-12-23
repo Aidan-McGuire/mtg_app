@@ -2287,8 +2287,8 @@ function renderDeckContent() {
   const total = deckState.deckCards
     .filter(c => !c.is_considering)
     .reduce((s, c) => s + c.quantity, 0);
-  document.getElementById('deck-editor-name').textContent =
-    deck ? `${deck.name} (${total})` : `(${total})`;
+  document.getElementById('deck-editor-name').textContent = deck ? deck.name : '';
+  document.getElementById('deck-editor-count').textContent = `(${total})`;
   document.getElementById('deck-built-btn').classList.toggle('active', !!(deck && deck.built));
 
   renderDeckCategoryControls();
