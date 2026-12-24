@@ -2,8 +2,8 @@
 id: 039
 title: Copy missing cards from the deck page
 priority: medium
-status: queued
-branch:
+status: in-progress
+branch: item/39-copy-missing-cards-from-the-deck-page
 created: 2026-12-24
 ---
 
