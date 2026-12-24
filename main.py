@@ -141,6 +141,17 @@ def migrate_database():
         cur.execute("ALTER TABLE decks ADD COLUMN built INTEGER NOT NULL DEFAULT 0;")
         cur.execute("UPDATE schema_version SET version = 7;")
 
+    if version < 8:
+        cur.execute("ALTER TABLE decks ADD COLUMN is_wishlist INTEGER NOT NULL DEFAULT 0;")
+        cur.execute("SELECT id FROM decks WHERE name = 'wishlist' COLLATE NOCASE ORDER BY id LIMIT 1")
+        row = cur.fetchone()
+        if row:
+            cur.execute("UPDATE decks SET is_wishlist = 1, built = 0 WHERE id = ?", (row[0],))
+            cur.execute("UPDATE deck_cards SET is_commander = 0, is_considering = 0 WHERE deck_id = ?", (row[0],))
+        else:
+            cur.execute("INSERT INTO decks (name, is_wishlist) VALUES ('wishlist', 1)")
+        cur.execute("UPDATE schema_version SET version = 8;")
+
     conn.commit()
     conn.close()
 

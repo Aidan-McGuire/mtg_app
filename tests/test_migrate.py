@@ -35,7 +35,7 @@ def test_migration_adds_cards_last_refreshed_column(tmp_path, monkeypatch):
     conn.close()
 
     assert "cards_last_refreshed" in cols
-    assert version == 7
+    assert version == 8
     assert last_refreshed is None
 
 
@@ -50,7 +50,7 @@ def test_migration_is_idempotent(tmp_path, monkeypatch):
     version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
     conn.close()
 
-    assert version == 7
+    assert version == 8
 
 
 def _make_v6_db(tmp_path):
@@ -84,7 +84,7 @@ def test_migration_adds_built_column_defaulting_to_zero(tmp_path, monkeypatch):
     conn.close()
 
     assert "built" in cols
-    assert version == 7
+    assert version == 8
     assert built == 0
 
 
@@ -99,4 +99,4 @@ def test_migration_v6_to_v7_is_idempotent(tmp_path, monkeypatch):
     version = conn.execute("SELECT version FROM schema_version").fetchone()[0]
     conn.close()
 
-    assert version == 7
+    assert version == 8

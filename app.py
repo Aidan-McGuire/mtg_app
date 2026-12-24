@@ -292,6 +292,34 @@ def lookup_card_id(cur, name: str) -> int | None:
     return None
 
 
+def deck_name_tag(name: str) -> str:
+    """The wishlist tag a deck name turns into (mirrors deckNameTag in app.js)."""
+    return name.replace(",", "").strip().lower()
+
+
+def _is_wishlist(cur, deck_id: int) -> bool:
+    cur.execute("SELECT 1 FROM decks WHERE id = ? AND is_wishlist = 1", (deck_id,))
+    return cur.fetchone() is not None
+
+
+def _retag_wishlist(cur, deck_id: int, old_name: str, new_name: str) -> None:
+    """Follow a deck rename in the wishlist's tags, unless another deck still
+    answers to the old tag."""
+    old, new = deck_name_tag(old_name), deck_name_tag(new_name)
+    if old == new or not old or not new:
+        return
+    cur.execute("SELECT name FROM decks WHERE id != ? AND is_wishlist = 0", (deck_id,))
+    if any(deck_name_tag(r["name"]) == old for r in cur.fetchall()):
+        return
+    wishlist_tag = """deck_card_tags WHERE tag = ?
+        AND deck_id IN (SELECT id FROM decks WHERE is_wishlist = 1)"""
+    cur.execute(f"""
+        INSERT OR IGNORE INTO deck_card_tags (deck_id, card_id, tag)
+        SELECT deck_id, card_id, ? FROM {wishlist_tag}
+    """, (new, old))
+    cur.execute(f"DELETE FROM {wishlist_tag}", (old,))
+
+
 def _record_import_failure(cur, source: str, deck_id: int | None, card_name: str, requested_qty: int) -> None:
     cur.execute("""
         INSERT INTO import_failures (source, deck_id, card_name, requested_qty)
@@ -616,7 +644,7 @@ def list_decks():
     with get_db() as conn:
         cur = conn.cursor()
         cur.execute("""
-            SELECT d.id, d.name, d.created_at, d.built,
+            SELECT d.id, d.name, d.created_at, d.built, d.is_wishlist,
                    COALESCE(SUM(CASE WHEN dc.is_considering THEN 0 ELSE dc.quantity END), 0) AS card_count
             FROM decks d
             LEFT JOIN deck_cards dc ON dc.deck_id = d.id
@@ -626,6 +654,7 @@ def list_decks():
         rows = [dict(r) for r in cur.fetchall()]
         for row in rows:
             row["built"] = bool(row["built"])
+            row["is_wishlist"] = bool(row["is_wishlist"])
         return rows
 
 
@@ -647,9 +676,12 @@ def update_deck(deck_id: int, body: DeckUpdate):
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "Deck not found")
+        if _is_wishlist(cur, deck_id):
+            raise HTTPException(400, "The wishlist cannot be renamed or marked built")
         new_name = body.name.strip() if body.name is not None else row["name"]
         new_built = int(body.built) if body.built is not None else row["built"]
         cur.execute("UPDATE decks SET name = ?, built = ? WHERE id = ?", (new_name, new_built, deck_id))
+        _retag_wishlist(cur, deck_id, row["name"], new_name)
         conn.commit()
     return {"id": deck_id, "name": new_name, "built": bool(new_built)}
 
@@ -658,6 +690,8 @@ def update_deck(deck_id: int, body: DeckUpdate):
 def delete_deck(deck_id: int):
     with get_db() as conn:
         cur = conn.cursor()
+        if _is_wishlist(cur, deck_id):
+            raise HTTPException(400, "The wishlist cannot be deleted")
         cur.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
         if cur.rowcount == 0:
             raise HTTPException(404, "Deck not found")
@@ -831,6 +865,8 @@ def update_deck_card(deck_id: int, card_id: int, body: DeckCardUpdate):
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "Card not in deck")
+        if (body.is_commander or body.is_considering) and _is_wishlist(cur, deck_id):
+            raise HTTPException(400, "The wishlist has no commander or considering cards")
         new_qty = body.quantity if body.quantity is not None else row["quantity"]
         new_cmd = int(body.is_commander) if body.is_commander is not None else row["is_commander"]
         new_considering = int(body.is_considering) if body.is_considering is not None else row["is_considering"]

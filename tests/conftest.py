@@ -29,7 +29,8 @@ CREATE TABLE decks (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    built INTEGER NOT NULL DEFAULT 0
+    built INTEGER NOT NULL DEFAULT 0,
+    is_wishlist INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE deck_cards (
     id INTEGER PRIMARY KEY,
@@ -62,7 +63,7 @@ CREATE TABLE import_failures (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     resolved_at TEXT
 );
-INSERT INTO schema_version VALUES (6, NULL);
+INSERT INTO schema_version VALUES (8, NULL);
 INSERT INTO cards (id, oracle_id, name, mana_cost, cmc, type_line) VALUES (1, 'bolt-uuid', 'Lightning Bolt', '{R}', 1, 'Instant');
 INSERT INTO cards (id, oracle_id, name, mana_cost, cmc, type_line) VALUES (2, 'forest-uuid', 'Forest', NULL, 0, 'Basic Land');
 INSERT INTO collection (card_id, quantity) VALUES (1, 4);
