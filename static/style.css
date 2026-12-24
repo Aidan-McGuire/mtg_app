@@ -66,6 +66,16 @@ body {
 .view { display: none; flex-direction: column; flex: 1; overflow: hidden; }
 .view.active { display: flex; }
 
+/* The Wishlist page is the deck page minus its deck-only controls. */
+.wishlist-mode #deck-empty,
+.wishlist-mode #deck-switch-btn,
+.wishlist-mode #deck-copy-all-btn,
+.wishlist-mode #deck-built-btn,
+.wishlist-mode #deck-rename-btn,
+.wishlist-mode #deck-delete-btn,
+.wishlist-mode .deck-cmd-btn,
+.wishlist-mode .deck-considering-btn { display: none; }
+
 .placeholder-msg {
   padding: 40px;
   color: var(--muted);

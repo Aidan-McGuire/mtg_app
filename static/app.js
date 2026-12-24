@@ -1031,10 +1031,9 @@ function renderInDecksList(decks) {
     btn.addEventListener('click', async () => {
       const deckId = Number(btn.dataset.deckId);
       closeModal();
-      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-      document.getElementById('view-decks').classList.add('active');
-      document.querySelector('.nav-btn[data-view="decks"]').classList.add('active');
+      if (isWishlist(deckId)) { showWishlistPage(); return; }
+      setWishlistMode(false);
+      activateView('decks');
       await loadDeckList();
       selectDeck(deckId);
     });
@@ -1215,7 +1214,7 @@ async function loadModalTags(card, deckContext) {
 
   const [allCollTags, allDeckTags] = await Promise.all([
     inCollection ? API.listCollectionTags() : Promise.resolve([]),
-    deckContext ? API.listDeckTags(deckContext.deckId) : Promise.resolve([]),
+    deckContext ? deckTagSuggestions(deckContext.deckId) : Promise.resolve([]),
   ]);
 
   if (!section.isConnected) return;
@@ -1377,7 +1376,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'd' || e.key === 'D') {
     const typingInField = !!document.activeElement &&
       document.activeElement.matches('input, textarea');
-    if (decksActive && !typingInField) {
+    if (decksActive && !wishlistActive() && !typingInField) {
       e.preventDefault(); openDeckSwitchPalette(); return;
     }
   }
@@ -1389,7 +1388,9 @@ document.addEventListener('keydown', e => {
     if (decksActive && deckState.currentDeckId && !typingInField &&
         !e.ctrlKey && !e.metaKey && !e.altKey &&
         !deckSwitchPaletteOpen() && !addPaletteOpen() && !deckTagPaletteOpen()) {
-      e.preventDefault(); copyDecklist(e.shiftKey); return;
+      e.preventDefault();
+      if (!(e.shiftKey && wishlistActive())) copyDecklist(e.shiftKey);
+      return;
     }
   }
 
@@ -1418,7 +1419,7 @@ document.addEventListener('keydown', e => {
       removeDeckCard(deckState.focusedCardId);
       return;
     }
-    if (!typingInField && (e.key === 'c' || e.key === 'C') && deckState.focusedCardId) {
+    if (!typingInField && (e.key === 'c' || e.key === 'C') && deckState.focusedCardId && !wishlistActive()) {
       const card = deckState.deckCards.find(c => c.id === deckState.focusedCardId);
       if (card && !card.is_commander) {
         e.preventDefault();
@@ -1465,21 +1466,60 @@ document.addEventListener('click', e => {
 
 // ── Nav ───────────────────────────────────────────────────────────────────────
 
+function activateView(name) {
+  // Wishlist shares the deck page's DOM, switched into wishlist mode.
+  const viewId = name === 'wishlist' ? 'view-decks' : `view-${name}`;
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === viewId));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  closeAddPalette();
+  closeDeckSwitchPalette();
+  closeDeckTagPalette();
+}
+
+function setWishlistMode(on) {
+  document.getElementById('view-decks').classList.toggle('wishlist-mode', on);
+  const copyBtn = document.getElementById('deck-copy-btn');
+  copyBtn.dataset.label = on ? 'Copy list (e)' : 'Copy deck (e)';
+  copyBtn.textContent = copyBtn.dataset.label;
+  copyBtn.title = on ? 'Copy wishlist  (e)' : 'Copy decklist  (e)';
+}
+
+async function showDecksPage() {
+  setWishlistMode(false);
+  activateView('decks');
+  // Coming from the Wishlist: go back to the deck that was open, if any.
+  if (deckState.currentDeckId === null || isWishlist(deckState.currentDeckId)) {
+    const last = deckState.lastDeckId;
+    hideDeckEditor();
+    await loadDeckList();
+    if (wishlistActive() || !document.getElementById('view-decks').classList.contains('active')) return;
+    if (switchableDecks().some(d => d.id === last)) await selectDeck(last);
+    else openDeckSwitchPalette();
+  } else {
+    await loadDeckList();
+  }
+}
+
+async function showWishlistPage() {
+  if (deckState.currentDeckId !== null && !isWishlist(deckState.currentDeckId)) {
+    deckState.lastDeckId = deckState.currentDeckId;
+  }
+  setWishlistMode(true);
+  activateView('wishlist');
+  hideDeckEditor();
+  await loadDeckList();
+  const wishlist = deckState.decks.find(d => d.is_wishlist);
+  if (wishlist && wishlistActive()) await selectDeck(wishlist.id);
+}
+
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.view').forEach(v   => v.classList.remove('active'));
-    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById(`view-${btn.dataset.view}`).classList.add('active');
-    btn.classList.add('active');
-    if (btn.dataset.view !== 'decks') { closeAddPalette(); closeDeckSwitchPalette(); }
-    if (btn.dataset.view === 'decks') {
-      loadDeckList().then(() => {
-        const stillOnDecks = document.getElementById('view-decks').classList.contains('active');
-        if (stillOnDecks && !deckState.currentDeckId) openDeckSwitchPalette();
-      });
-    }
-    if (btn.dataset.view === 'collection') loadCollectionView();
-    if (btn.dataset.view === 'history') loadImportHistoryView();
+    const name = btn.dataset.view;
+    if (name === 'decks') { showDecksPage(); return; }
+    if (name === 'wishlist') { showWishlistPage(); return; }
+    activateView(name);
+    if (name === 'collection') loadCollectionView();
+    if (name === 'history') loadImportHistoryView();
   });
 });
 
@@ -2011,6 +2051,7 @@ document.getElementById('col-import-submit').addEventListener('click', async () 
 const deckState = {
   decks:              [],
   currentDeckId:      null,
+  lastDeckId:         null,   // deck to return to after the Wishlist page
   deckCards:          [],
   allocatedElsewhere: {},   // card id -> qty allocated to OTHER built decks
   deckView:       'text',
@@ -2032,6 +2073,36 @@ function filterDecks(decks, query) {
   return decks.filter(d => d.name.toLowerCase().includes(q));
 }
 // ── end filterDecks ──
+
+// ── wishlistTagOptions ──
+/** Deck name → wishlist tag (mirrors deck_name_tag in app.py). */
+function deckNameTag(name) {
+  return name.replace(/,/g, '').trim().toLowerCase();
+}
+
+/** Ready-made tags for wishlist cards: one per non-wishlist deck. */
+function wishlistTagOptions(decks) {
+  const tags = decks.filter(d => !d.is_wishlist).map(d => deckNameTag(d.name)).filter(Boolean);
+  return [...new Set(tags)].sort();
+}
+// ── end wishlistTagOptions ──
+
+function isWishlist(deckId) {
+  return deckState.decks.some(d => d.id === deckId && d.is_wishlist);
+}
+
+function wishlistActive() {
+  return document.getElementById('view-decks').classList.contains('wishlist-mode');
+}
+
+/** Tag suggestions for a card in `deckId`. Re-read on every call so new and
+ *  renamed decks show up without a reload. */
+async function deckTagSuggestions(deckId) {
+  const decks = await API.listDecks();
+  return decks.some(d => d.id === deckId && d.is_wishlist)
+    ? wishlistTagOptions(decks)
+    : API.listDeckTags(deckId);
+}
 
 // ── Deck list ─────────────────────────────────────────────────────────────────
 
@@ -2104,7 +2175,7 @@ async function openDeckTagPalette() {
 
   let suggestions = [];
   try {
-    suggestions = await API.listDeckTags(deckState.currentDeckId);
+    suggestions = await deckTagSuggestions(deckState.currentDeckId);
   } catch {
     suggestions = [];
   }
@@ -2141,15 +2212,20 @@ document.getElementById('deck-tag-input').addEventListener('keydown', async e =>
   }
 });
 
+function switchableDecks() {
+  return deckState.decks.filter(d => !d.is_wishlist);
+}
+
 function renderDeckSwitchResults() {
   const el = document.getElementById('deck-switch-results');
   if (!el) return;
   el.innerHTML = '';
-  if (!deckState.decks.length) {
+  const decks = switchableDecks();
+  if (!decks.length) {
     el.innerHTML = '<div class="deck-list-empty">No decks yet.</div>';
     return;
   }
-  const matches = filterDecks(deckState.decks, deckState.switchQuery);
+  const matches = filterDecks(decks, deckState.switchQuery);
   if (!matches.length) {
     el.innerHTML = '<div class="deck-list-empty">No matches.</div>';
     return;
@@ -2191,6 +2267,7 @@ async function selectDeck(id) {
       API.listCollectionTags(),
       API.listDeckTags(id),
     ]);
+    if (deckState.currentDeckId !== id) return;   // another deck/page was chosen meanwhile
     deckState.deckCards = cards;
     deckState.allocatedElsewhere = allocations;
     buildFilterControls(document.getElementById('deck-filter-controls'), {
@@ -2212,6 +2289,14 @@ function showDeckEditor() {
   document.getElementById('deck-empty').classList.add('hidden');
   document.getElementById('deck-editor').classList.remove('hidden');
   renderDeckContent();
+}
+
+function hideDeckEditor() {
+  deckState.currentDeckId = null;
+  deckState.deckCards = [];
+  deckState.focusedCardId = null;
+  document.getElementById('deck-editor').classList.add('hidden');
+  document.getElementById('deck-empty').classList.remove('hidden');
 }
 
 // ── Deck editor rendering ─────────────────────────────────────────────────────
@@ -2287,7 +2372,8 @@ function renderDeckContent() {
   const total = deckState.deckCards
     .filter(c => !c.is_considering)
     .reduce((s, c) => s + c.quantity, 0);
-  document.getElementById('deck-editor-name').textContent = deck ? deck.name : '';
+  document.getElementById('deck-editor-name').textContent =
+    !deck ? '' : (deck.is_wishlist ? 'Wishlist' : deck.name);
   document.getElementById('deck-editor-count').textContent = `(${total})`;
   document.getElementById('deck-built-btn').classList.toggle('active', !!(deck && deck.built));
 
@@ -2901,7 +2987,7 @@ document.getElementById('deck-switch-search').addEventListener('input', e => {
 });
 
 document.getElementById('deck-switch-search').addEventListener('keydown', e => {
-  const matches = filterDecks(deckState.decks, deckState.switchQuery);
+  const matches = filterDecks(switchableDecks(), deckState.switchQuery);
   if (e.key === 'ArrowDown') {
     e.preventDefault();
     deckState.switchFocusIdx = Math.min(deckState.switchFocusIdx + 1, matches.length - 1);
