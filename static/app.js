@@ -1381,15 +1381,19 @@ document.addEventListener('keydown', e => {
     }
   }
 
-  // 'e' / Shift+E copy the decklist (main only / main + considering)
-  if (e.key === 'e' || e.key === 'E') {
+  // 'e' / Shift+E copy the decklist (with considering); 'm' / Shift+M copy what's missing (or in use)
+  if (['e', 'E', 'm', 'M'].includes(e.key)) {
     const typingInField = !!document.activeElement &&
       document.activeElement.matches('input, textarea, select');
     if (decksActive && deckState.currentDeckId && !typingInField &&
         !e.ctrlKey && !e.metaKey && !e.altKey &&
         !deckSwitchPaletteOpen() && !addPaletteOpen() && !deckTagPaletteOpen()) {
       e.preventDefault();
-      if (!(e.shiftKey && wishlistActive())) copyDecklist(e.shiftKey);
+      const isDeckKey = e.key.toLowerCase() === 'e';
+      const mode = isDeckKey ? (e.shiftKey ? 'all' : 'deck') : (e.shiftKey ? 'inuse' : 'missing');
+      if (wishlistActive() && mode !== 'deck') return;
+      closeCopyMenu();
+      copyDecklist(mode);
       return;
     }
   }
@@ -1474,14 +1478,17 @@ function activateView(name) {
   closeAddPalette();
   closeDeckSwitchPalette();
   closeDeckTagPalette();
+  closeCopyMenu();
 }
 
 function setWishlistMode(on) {
   document.getElementById('view-decks').classList.toggle('wishlist-mode', on);
   const copyBtn = document.getElementById('deck-copy-btn');
-  copyBtn.dataset.label = on ? 'Copy list (e)' : 'Copy deck (e)';
+  copyBtn.dataset.label = on ? 'Copy list (e)' : 'Copy ▾';
   copyBtn.textContent = copyBtn.dataset.label;
-  copyBtn.title = on ? 'Copy wishlist  (e)' : 'Copy decklist  (e)';
+  copyBtn.title = on ? 'Copy wishlist  (e)' : 'Copy decklist';
+  if (on) copyBtn.removeAttribute('aria-haspopup');
+  else copyBtn.setAttribute('aria-haspopup', 'menu');
 }
 
 async function showDecksPage() {
@@ -3024,9 +3031,31 @@ function buildDecklistText(cards, includeConsidering) {
   return blocks.filter(Boolean).join('\n\n');
 }
 
-async function copyDecklist(includeConsidering) {
-  const btn = document.getElementById(includeConsidering ? 'deck-copy-all-btn' : 'deck-copy-btn');
-  const text = buildDecklistText(deckState.deckCards, includeConsidering);
+// ── missingCards ──
+/**
+ * The shortfall of each non-considering card: how many more copies the deck
+ * needs than are owned. With `countInUse`, copies sitting in other built decks
+ * (`usedElsewhere`, card id → quantity) don't count as available.
+ */
+function missingCards(cards, ownedOf, usedElsewhere, countInUse) {
+  return cards
+    .filter(c => !c.is_considering)
+    .map(c => {
+      const used = countInUse ? (usedElsewhere[c.id] || 0) : 0;
+      const free = Math.max(0, ownedOf(c.id) - used);
+      return { ...c, quantity: Math.max(0, c.quantity - free) };
+    })
+    .filter(c => c.quantity > 0);
+}
+// ── end missingCards ──
+
+/** mode: 'deck' | 'all' (with considering) | 'missing' | 'inuse' */
+async function copyDecklist(mode) {
+  const btn = document.getElementById('deck-copy-btn');
+  const cards = mode === 'missing' || mode === 'inuse'
+    ? missingCards(deckState.deckCards, qty, deckState.allocatedElsewhere, mode === 'inuse')
+    : deckState.deckCards;
+  const text = buildDecklistText(cards, mode === 'all');
   let msg;
   if (!text) msg = 'Nothing to copy';
   else {
@@ -3042,8 +3071,69 @@ async function copyDecklist(includeConsidering) {
     btn.style.minWidth = '';
   }, 1500);
 }
-document.getElementById('deck-copy-btn').addEventListener('click', () => copyDecklist(false));
-document.getElementById('deck-copy-all-btn').addEventListener('click', () => copyDecklist(true));
+
+// ── Copy menu ──
+
+function copyMenuOpen() {
+  return !document.getElementById('deck-copy-menu').classList.contains('hidden');
+}
+
+function closeCopyMenu() {
+  const menu = document.getElementById('deck-copy-menu');
+  if (menu.contains(document.activeElement)) document.activeElement.blur();
+  menu.classList.add('hidden');
+  document.getElementById('deck-copy-btn').setAttribute('aria-expanded', 'false');
+}
+
+function openCopyMenu() {
+  const menu = document.getElementById('deck-copy-menu');
+  menu.classList.remove('hidden');
+  document.getElementById('deck-copy-btn').setAttribute('aria-expanded', 'true');
+  menu.querySelector('button').focus();
+}
+
+document.getElementById('deck-copy-btn').addEventListener('click', () => {
+  if (wishlistActive()) copyDecklist('deck');
+  else if (copyMenuOpen()) closeCopyMenu();
+  else openCopyMenu();
+});
+
+// Enter on the button or a menu entry must not also reach the deck's card shortcuts.
+document.getElementById('deck-copy-wrap').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); return; }
+  if (!copyMenuOpen()) return;
+  const items = [...document.querySelectorAll('#deck-copy-menu button')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    e.stopPropagation();
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    items[(i + step + items.length) % items.length].focus();
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeCopyMenu();
+  }
+});
+
+// Keep focus put while clicking inside, so focusout doesn't close the menu first
+// (some browsers don't focus a button on click).
+document.getElementById('deck-copy-wrap').addEventListener('mousedown', e => e.preventDefault());
+
+document.getElementById('deck-copy-wrap').addEventListener('focusout', e => {
+  if (!e.currentTarget.contains(e.relatedTarget)) closeCopyMenu();
+});
+
+document.addEventListener('mousedown', e => {
+  if (copyMenuOpen() && !document.getElementById('deck-copy-wrap').contains(e.target)) closeCopyMenu();
+});
+
+document.querySelectorAll('#deck-copy-menu button').forEach(item => {
+  item.addEventListener('click', () => {
+    closeCopyMenu();
+    copyDecklist(item.dataset.mode);
+  });
+});
 
 document.getElementById('deck-built-btn').addEventListener('click', async () => {
   const deck = deckState.decks.find(d => d.id === deckState.currentDeckId);
