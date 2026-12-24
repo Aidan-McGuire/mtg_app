@@ -2,7 +2,7 @@
 id: 038
 title: Wishlist page with deck-name tags
 priority: medium
-status: in-progress
+status: in-review
 branch: item/38-wishlist-page-with-deck-name-tags
 created: 2026-12-24
 ---
