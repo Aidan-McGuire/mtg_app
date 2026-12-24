@@ -2,6 +2,7 @@
 ## Feature backlog
 1. (REFINED → `docs/superpowers/backlog/036-export-decklist-to-clipboard.md`) export decklist
 2. (REFINED → `docs/superpowers/backlog/037-deck-header-title-and-count-squeezed-out.md`) deck page header: deck name and total card count squeezed out by the wider action buttons (regression from 036)
+3. (REFINED → `docs/superpowers/backlog/038-wishlist-page.md`) wishlist page
 
 All raw ideas refined into `docs/superpowers/backlog/`: commander-in-tag-groups
 (001), wider preview panel (002), larger grouped-view tiles/headers (003),
